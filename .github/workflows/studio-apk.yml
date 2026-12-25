@@ -1,0 +1,109 @@
+# Made by আমার AI স্টুডিও. Wraps this web app in a small Android app for trying on a phone.
+# Runs only when started by hand. Has no secrets; the APK is signed with a throwaway debug key.
+name: studio-apk
+run-name: APK ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { required: true, type: string }
+      name: { required: true, type: string }
+      id: { required: true, type: string }
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Build
+        env:
+          APP_NAME: ${{ inputs.name }}
+          APP_ID: ${{ inputs.id }}
+        run: |
+          set -euo pipefail
+          [[ "$APP_ID" =~ ^studio\.app\.p[0-9a-f]{16}$ ]]
+          BT="$ANDROID_HOME/build-tools/36.0.0"; JAR="$ANDROID_HOME/platforms/android-36/android.jar"; B="$RUNNER_TEMP/apk"
+          mkdir -p "$B/assets/www" "$B/res/values" "$B/res/drawable" "$B/src" "$B/cls" "$B/dex"
+          git archive HEAD | tar -xf - -C "$B/assets/www"; rm -rf "$B/assets/www/.github"
+          test -f "$B/assets/www/index.html"
+          python3 - "$B" <<'PY'
+          import os, sys
+          from xml.sax.saxutils import escape
+          b, app, name = sys.argv[1], os.environ['APP_ID'], os.environ['APP_NAME']
+          name = escape(name.replace('\\', '').replace('"', '').replace("'", '').replace('@', '').replace('?', '').strip() or 'App')
+          open(b + '/res/values/strings.xml', 'w', encoding='utf-8').write('<?xml version="1.0" encoding="utf-8"?><resources><string name="app">' + name + '</string></resources>')
+          open(b + '/AndroidManifest.xml', 'w', encoding='utf-8').write(f'''<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{app}">
+            <application android:label="@string/app" android:icon="@drawable/icon" android:allowBackup="false" android:debuggable="true" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+              <activity android:name="studio.app.Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode" android:windowSoftInputMode="adjustResize">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>'''.strip())
+          PY
+          cat > "$B/res/drawable/icon.xml" <<'X'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#004D40" android:pathData="M20,0H88A20,20 0,0 1,108 20V88A20,20 0,0 1,88 108H20A20,20 0,0 1,0 88V20A20,20 0,0 1,20 0Z"/>
+            <path android:fillColor="#FFFFFF" android:pathData="M54,24L62,46L84,54L62,62L54,84L46,62L24,54L46,46Z"/>
+          </vector>
+          X
+          cat > "$B/src/Main.java" <<'J'
+          package studio.app;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.webkit.*;
+          import java.io.*;
+          import java.util.*;
+          // Shows the files inside the app. It asks for no internet permission, so nothing can leave the phone.
+          public class Main extends Activity {
+            static final String HOST = "app.local";
+            WebView web; ValueCallback<Uri[]> picked;
+            static String type(String p) {
+              String e = p.substring(p.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+              switch (e) { case "html": case "htm": return "text/html"; case "js": case "mjs": return "text/javascript"; case "css": return "text/css"; case "json": return "application/json"; case "svg": return "image/svg+xml"; case "woff2": return "font/woff2"; case "webp": return "image/webp"; case "webmanifest": return "application/manifest+json"; }
+              String m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(e); return m == null ? "application/octet-stream" : m;
+            }
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b); web = new WebView(this); setContentView(web);
+              WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
+              web.setWebViewClient(new WebViewClient() {
+                @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                  Uri u = r.getUrl(); if (!HOST.equals(u.getHost())) return null;
+                  String p = u.getPath(); if (p == null || p.equals("/")) p = "/index.html"; if (p.endsWith("/")) p += "index.html";
+                  try { String t = type(p); return new WebResourceResponse(t, t.startsWith("text/") || t.endsWith("json") ? "utf-8" : null, getAssets().open("www" + p)); }
+                  catch (IOException e) { return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", new HashMap<String, String>(), new ByteArrayInputStream(new byte[0])); }
+                }
+                @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                  Uri u = r.getUrl(); if (HOST.equals(u.getHost())) return false;
+                  String c = u.getScheme(); if (r.hasGesture() && ("https".equals(c) || "http".equals(c) || "tel".equals(c) || "mailto".equals(c))) try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { }
+                  return true;
+                }
+              });
+              web.setWebChromeClient(new WebChromeClient() {
+                @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams q) {
+                  if (picked != null) picked.onReceiveValue(null); picked = cb;
+                  try { startActivityForResult(q.createIntent(), 1); return true; } catch (Exception e) { picked = null; return false; }
+                }
+              });
+              if (b == null || web.restoreState(b) == null) web.loadUrl("https://" + HOST + "/index.html");
+            }
+            @Override protected void onActivityResult(int q, int r, Intent d) { if (picked != null) { picked.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r, d)); picked = null; } }
+            @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); web.saveState(b); }
+            @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
+          }
+          J
+          "$BT/aapt2" compile --dir "$B/res" -o "$B/res.zip"
+          "$BT/aapt2" link -o "$B/a.apk" -I "$JAR" --manifest "$B/AndroidManifest.xml" -A "$B/assets" --min-sdk-version 24 --target-sdk-version 34 --version-code "$GITHUB_RUN_NUMBER" --version-name "1.$GITHUB_RUN_NUMBER" "$B/res.zip"
+          javac -nowarn -encoding UTF-8 -source 11 -target 11 -classpath "$JAR" -d "$B/cls" "$B/src/Main.java"
+          find "$B/cls" -name '*.class' -print0 | xargs -0 "$BT/d8" --release --lib "$JAR" --min-api 24 --output "$B/dex"
+          (cd "$B/dex" && zip -q ../a.apk classes.dex)
+          "$BT/zipalign" -p 4 "$B/a.apk" "$B/b.apk"
+          keytool -genkeypair -keystore "$B/debug.ks" -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Debug"
+          mkdir out && "$BT/apksigner" sign --ks "$B/debug.ks" --ks-pass pass:android --key-pass pass:android --out out/app.apk "$B/b.apk"
+          "$BT/apksigner" verify out/app.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: studio-apk, path: out/app.apk, retention-days: 7, if-no-files-found: error }
