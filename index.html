@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>চা গুনি</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { min-height: 100%; }
+  body {
+    font-family: "Nirmala UI", "Vrinda", "Kalpurush", "Noto Sans Bengali", system-ui, sans-serif;
+    background: #f3efe9;
+    color: #2b2118;
+    display: flex;
+    justify-content: center;
+  }
+  .app {
+    width: 100%;
+    max-width: 420px;
+    min-height: 100vh;
+    background: #fffdf9;
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+  }
+  @media (min-width: 600px) {
+    body { align-items: center; padding: 40px 0; }
+    .app {
+      min-height: 620px;
+      height: 620px;
+      border-radius: 24px;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
+      padding: 24px;
+    }
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    min-height: 44px;
+  }
+  h1 { font-size: 20px; font-weight: 600; }
+  .reset {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 16px;
+    border: 1px solid #c9b8a3;
+    background: #fff;
+    border-radius: 12px;
+    font-size: 16px;
+    color: #5a4636;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .reset:active { background: #f1e9de; }
+  .main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    padding: 16px 0;
+  }
+  .label { font-size: 16px; color: #7a6a58; }
+  .count {
+    font-size: 96px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .cha {
+    width: 100%;
+    max-width: 320px;
+    min-height: 88px;
+    border: none;
+    border-radius: 20px;
+    background: #8b5a2b;
+    color: #fff;
+    font-family: inherit;
+    font-size: 24px;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.08s ease, background 0.08s ease;
+  }
+  .cha:active { transform: scale(0.97); background: #74491f; }
+  .cha:focus-visible, .reset:focus-visible { outline: 3px solid #d9a866; outline-offset: 2px; }
+</style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>চা গুনি</h1>
+      <button class="reset" id="resetBtn" type="button">মুছো</button>
+    </header>
+
+    <main class="main">
+      <div class="label">মোট কাপ</div>
+      <div class="count" id="count" aria-live="polite">০</div>
+      <button class="cha" id="addBtn" type="button">এক কাপ চা</button>
+    </main>
+  </div>
+
+<script>
+  (function () {
+    var KEY = 'cha-guni-count';
+    var BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+
+    var count = 0;
+
+    var countEl = document.getElementById('count');
+    var addBtn = document.getElementById('addBtn');
+    var resetBtn = document.getElementById('resetBtn');
+
+    function toBn(n) {
+      return String(n).replace(/[0-9]/g, function (d) { return BN_DIGITS[d]; });
+    }
+
+    function readSaved() {
+      try {
+        var n = parseInt(localStorage.getItem(KEY), 10);
+        return (isFinite(n) && n >= 0) ? n : 0;
+      } catch (e) {
+        return 0;
+      }
+    }
+
+    function save() {
+      try {
+        localStorage.setItem(KEY, String(count));
+      } catch (e) {
+        // Storage blocked (sandbox): keep working in memory only.
+      }
+    }
+
+    function render() {
+      countEl.textContent = toBn(count);
+    }
+
+    addBtn.addEventListener('click', function () {
+      count += 1;
+      save();
+      render();
+    });
+
+    resetBtn.addEventListener('click', function () {
+      count = 0;
+      save();
+      render();
+    });
+
+    count = readSaved();
+    render();
+  })();
+</script>
+</body>
+</html>
